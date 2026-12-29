@@ -26,7 +26,25 @@
     --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
-  body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; }
+  body { background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  #lockScreen {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  }
+  .lock-card {
+    width: 100%; max-width: 400px; background: #fff; border-radius: 16px;
+    padding: 28px; box-shadow: 0 20px 45px rgba(0,0,0,0.3);
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .lock-card h1 { font-size: 1.35rem; color: var(--text); }
+  .lock-card p { font-size: 0.88rem; color: var(--muted); line-height: 1.45; }
+  .lock-error {
+    background: var(--red-soft); color: var(--red); padding: 9px 12px;
+    border-radius: 8px; font-size: 0.85rem; font-weight: 600; display: none;
+  }
+
+  #appShell { display: none; min-height: 100vh; width: 100%; }
 
   aside.sidebar {
     width: 270px;
@@ -170,7 +188,7 @@
     padding: 12px 18px; border-radius: 10px; font-weight: 600; display: none; z-index: 999;
   }
   @media (max-width: 820px) {
-    body { flex-direction: column; }
+    #appShell { flex-direction: column; }
     aside.sidebar { width: 100%; padding: 16px; }
     nav.tabs { flex-direction: row; flex-wrap: wrap; }
     main { padding: 18px; }
@@ -179,6 +197,24 @@
 </head>
 <body>
 
+<div id="lockScreen">
+  <form class="lock-card" id="lockForm">
+    <h1>🔒 Control Cuentas</h1>
+    <p>Ingresa tu contraseña para desbloquear la interfaz y cargar tus datos desde Google Drive.</p>
+    <div class="lock-error" id="lockError"></div>
+    <div class="form-field">
+      <label for="lockPassword">Contraseña</label>
+      <input type="password" id="lockPassword" required autocomplete="current-password" placeholder="Escribe tu contraseña">
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer;">
+      <input type="checkbox" id="usePassAsToken" checked>
+      Usar esta contraseña como token de Drive
+    </label>
+    <button type="submit" class="btn">Desbloquear</button>
+  </form>
+</div>
+
+<div id="appShell">
 <aside class="sidebar">
   <div class="brand">
     <span class="icon">💰</span>
@@ -205,6 +241,7 @@
 
   <div class="sidebar-footer">
     Caché en <code>localStorage</code> + sincronización con <code>cuentas_estado.json</code> en Google Drive.
+    <div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" style="width:100%;" onclick="lockApp()">🔒 Bloquear sesión</button></div>
   </div>
 </aside>
 
@@ -382,106 +419,35 @@
   </section>
 </main>
 
+
+</div>
+
 <div class="toast" id="toast">Listo</div>
 
 <script>
+const LOCK_SESSION_KEY = 'control_cuentas_unlocked_session';
+// Contraseña inicial de ejemplo: Control2026 (cámbiala por tu propio SHA-256)
+const LOCK_PASSWORD_SHA256 = 'b65efa4c5b68758fcb1bfd441dc24b337aa786852fc88d03fa00015540bc4326';
+
 const STORAGE_KEY = 'control_cuentas_v3_state';
 const DRIVE_CFG_KEY = 'control_cuentas_v3_drive_cfg';
 
 const defaultData = {
-  updatedAt: new Date().toISOString(),
-  activeMonth: 'Dic 26',
+  updatedAt: '',
+  activeMonth: 'Mes Actual',
   months: {
-    'Dic 26': {
-      salary: 3266000,
+    'Mes Actual': {
+      salary: 0,
       nequi: 0,
-      hormiga: [
-        { id: 101, name: 'babyshower', amount: 100000 },
-        { id: 102, name: 'gastos utilitarios', amount: 150000 },
-        { id: 103, name: 'igis', amount: 67000 },
-        { id: 104, name: 'mkds ingrid', amount: 100000 },
-        { id: 105, name: 'moto mantenimiento', amount: 280000 },
-        { id: 106, name: 'gastos pedidos varios', amount: 110000 },
-        { id: 107, name: 'pl', amount: 80000 }
-      ],
+      hormiga: [],
       expenses: [
-        { id: 1, name: 'CODECAN - AHORRO - PRESTAMO', amount: 504480, paid: true, note: '392.480 préstamo + 112.000 cuota mes' },
-        { id: 2, name: 'INTERNET - PARABOLICA', amount: 105000, paid: true, note: 'Pago por Bre-B @DAVIPOS' },
-        { id: 3, name: 'PRESTAMO MIO', amount: 500000, paid: true, note: '' },
-        { id: 4, name: 'LUZ CASA 💡', amount: 62500, paid: true, note: 'Enel Colombia' },
-        { id: 5, name: 'CASA 🛖', amount: 300000, paid: true, note: '' },
-        { id: 6, name: 'NU 🏧', amount: 120000, paid: true, note: '' },
-        { id: 7, name: 'UNIVERSIDAD', amount: 463709, paid: true, note: 'ESEIT cuota de mes' },
-        { id: 8, name: 'TIGO 😊', amount: 0, paid: true, note: '' },
-        { id: 9, name: 'HORMIGA 🐜', amount: 887000, paid: false, note: 'Sincronizado con Desglose Gastos Hormiga', isHormiga: true },
-        { id: 10, name: 'UÑAS INGRID', amount: 50000, paid: true, note: '' },
-        { id: 11, name: 'tv matias', amount: 123000, paid: true, note: '' },
-        { id: 12, name: 'jeaneth', amount: 108000, paid: false, note: '' }
+        { id: 1, name: 'HORMIGA', amount: 0, paid: false, note: 'Sincronizado con Desglose Gastos Hormiga', isHormiga: true }
       ]
     }
   },
-  payments: [
-    { id: 1, name: 'PARABOLICA', link: 'PAGO POR BRE-V @DAVIPOS O 3108166176', ref: 'Buen dia, remito pago mes Nereyda Gomez. Cc 51753653' },
-    { id: 2, name: 'CODECAN PAGOS', link: 'https://nuevo.codecancoop.com.co/', ref: 'Buen dia, remito pago 392.480 correspondientes al prestamo y 112.000 de pago cuota de mes.' },
-    { id: 3, name: 'ESEIT PAGO SEMESTRE', link: 'https://checkout.wompi.co/l/VPOS_uQKmvO', ref: 'Buen dia remito pago $ 463.709,00 correspondiente a cuota de mes' },
-    { id: 4, name: 'LUZ (Enel)', link: 'https://www.enel.com.co/es/AccessMyEnel.html?socialoh=true', ref: '' }
-  ],
-  vigentes: [
-    {
-      name: 'CODECAN (24 cuotas)',
-      detail: 'Cuotas 1 a 24 | Finaliza: 2028-05-30',
-      cuotas: [
-        { num: 1, fecha: '2026-06-30', saldo: 7742720, paid: true }, { num: 2, fecha: '2026-07-30', saldo: 7450895, paid: true },
-        { num: 3, fecha: '2026-08-30', saldo: 7158505, paid: true }, { num: 4, fecha: '2026-09-30', saldo: 6862188, paid: true },
-        { num: 5, fecha: '2026-10-30', saldo: 6558916, paid: true }, { num: 6, fecha: '2026-11-30', saldo: 6254544, paid: true },
-        { num: 7, fecha: '2026-12-30', saldo: 5943373, paid: false }, { num: 8, fecha: '2027-01-30', saldo: 5630732, paid: false },
-        { num: 9, fecha: '2027-02-28', saldo: 5309012, paid: false }, { num: 10, fecha: '2027-03-30', saldo: 4985549, paid: false },
-        { num: 11, fecha: '2027-04-30', saldo: 4660042, paid: false }, { num: 12, fecha: '2027-05-30', saldo: 4328143, paid: false },
-        { num: 13, fecha: '2027-06-30', saldo: 3993804, paid: false }, { num: 14, fecha: '2027-07-30', saldo: 3653243, paid: false },
-        { num: 15, fecha: '2027-08-30', saldo: 3309838, paid: false }, { num: 16, fecha: '2027-09-30', saldo: 2961820, paid: false },
-        { num: 17, fecha: '2027-10-30', saldo: 2607844, paid: false }, { num: 18, fecha: '2027-11-30', saldo: 2250396, paid: false },
-        { num: 19, fecha: '2027-12-30', saldo: 1887171, paid: false }, { num: 20, fecha: '2028-01-30', saldo: 1520042, paid: false },
-        { num: 21, fecha: '2028-02-28', saldo: 1146664, paid: false }, { num: 22, fecha: '2028-03-30', saldo: 769588, paid: false },
-        { num: 23, fecha: '2028-04-30', saldo: 387446, paid: false }, { num: 24, fecha: '2028-05-30', saldo: 0, paid: false }
-      ]
-    },
-    {
-      name: 'COMPUTADOR (5 cuotas de $500.000)',
-      detail: 'Total: $2.500.000',
-      cuotas: [
-        { num: 1, fecha: '2026-09-08', saldo: 500000, paid: true }, { num: 2, fecha: '2026-10-08', saldo: 500000, paid: true },
-        { num: 3, fecha: '2026-11-08', saldo: 500000, paid: true }, { num: 4, fecha: '2026-12-08', saldo: 500000, paid: false },
-        { num: 5, fecha: '2027-01-08', saldo: 500000, paid: false }
-      ]
-    }
-  ],
-  cobrar: [
-    { name: 'INGRID PIRAQUIVE ($1.000.000)', cuotas: [
-      { num: 1, fecha: '2026-09-06', saldo: 222000, paid: true }, { num: 2, fecha: '2026-10-06', saldo: 222000, paid: true },
-      { num: 3, fecha: '2026-11-06', saldo: 222000, paid: false }, { num: 4, fecha: '2026-12-06', saldo: 222000, paid: false },
-      { num: 5, fecha: '2027-01-06', saldo: 222000, paid: false }
-    ]},
-    { name: 'PAOLA PIRAQUIVE ($500.000)', cuotas: [
-      { num: 1, fecha: '2026-10-19', saldo: 280000, paid: true }, { num: 2, fecha: '2026-11-19', saldo: 280000, paid: false }
-    ]},
-    { name: 'STIVEN ($2.500.000)', cuotas: [
-      { num: 1, fecha: '2026-09-08', saldo: 500000, paid: true }, { num: 2, fecha: '2026-10-08', saldo: 500000, paid: true },
-      { num: 3, fecha: '2026-11-08', saldo: 500000, paid: true }, { num: 4, fecha: '2026-12-08', saldo: 500000, paid: false },
-      { num: 5, fecha: '2027-01-08', saldo: 500000, paid: false }, { num: 6, fecha: '2027-01-08', saldo: 500000, paid: false }
-    ]},
-    { name: 'VIDRIOS', cuotas: [
-      { num: 1, fecha: '2026-10-08', saldo: 110000, paid: true }, { num: 2, fecha: '2026-11-08', saldo: 110000, paid: false },
-      { num: 3, fecha: '2026-12-08', saldo: 110000, paid: false }, { num: 4, fecha: '2027-01-01', saldo: 110000, paid: false }
-    ]},
-    { name: 'VIVIANA LARA ($1.200.000)', cuotas: [
-      { num: 1, fecha: '2026-11-01', saldo: 708000, paid: true },
-      { num: 2, fecha: '2026-12-01', saldo: 816000, paid: false, note: 'por alargue de 1 mes' }
-    ]},
-    { name: 'INGRID (Otros)', cuotas: [
-      { num: 1, fecha: 'Pendiente', saldo: 1000000, paid: false },
-      { num: 2, fecha: 'Pendiente', saldo: 350000, paid: false }
-    ]}
-  ]
+  payments: [],
+  vigentes: [],
+  cobrar: []
 };
 
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(defaultData);
@@ -825,8 +791,49 @@ function renderAll() {
   if (driveCfg.url) setSyncStatus('ok', 'Configurado', 'Listo para sincronizar');
 }
 
-renderAll();
-if (driveCfg.url) pullFromDrive();
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function unlockApp(ev) {
+  ev.preventDefault();
+  const input = document.getElementById('lockPassword');
+  const errEl = document.getElementById('lockError');
+  const pass = input.value;
+  const digest = await sha256Hex(pass);
+  if (digest !== LOCK_PASSWORD_SHA256) {
+    errEl.textContent = 'Contraseña incorrecta.';
+    errEl.style.display = 'block';
+    return;
+  }
+  sessionStorage.setItem(LOCK_SESSION_KEY, '1');
+  if (document.getElementById('usePassAsToken').checked && pass) {
+    driveCfg.token = pass;
+    localStorage.setItem(DRIVE_CFG_KEY, JSON.stringify(driveCfg));
+  }
+  showUnlockedApp();
+}
+
+function lockApp() {
+  sessionStorage.removeItem(LOCK_SESSION_KEY);
+  document.getElementById('appShell').style.display = 'none';
+  document.getElementById('lockScreen').style.display = 'flex';
+  document.getElementById('lockPassword').value = '';
+  document.getElementById('lockError').style.display = 'none';
+}
+
+function showUnlockedApp() {
+  document.getElementById('lockScreen').style.display = 'none';
+  document.getElementById('appShell').style.display = 'flex';
+  renderAll();
+  if (driveCfg.url) pullFromDrive();
+}
+
+document.getElementById('lockForm').addEventListener('submit', unlockApp);
+if (sessionStorage.getItem(LOCK_SESSION_KEY) === '1') {
+  showUnlockedApp();
+}
 </script>
 </body>
 </html>
