@@ -386,8 +386,11 @@
       <div class="panel-box">
         <h2>🤝 Pendientes por Cobrar</h2>
         <div class="card" style="margin-bottom:14px;background:var(--accent-soft);border-color:#bae6fd;">
-          <div class="label" style="color:var(--accent);">Base para Préstamos</div>
-          <div class="value accent">$1.217.000</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="label" style="color:var(--accent);margin-bottom:0;">Base para Préstamos</div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="resetLoanBase()">Restablecer $1.263.441,22</button>
+          </div>
+          <div class="value accent" id="loanBaseValue" style="margin-top:6px;">$1.263.441,22</div>
         </div>
         <div id="cobrarContainer"></div>
       </div>
@@ -426,6 +429,7 @@
 
 <script>
 const LOCK_SESSION_KEY = 'control_cuentas_unlocked_session';
+// Contraseña inicial de ejemplo: Control2026 (cámbiala por tu propio SHA-256)
 const LOCK_PASSWORD_SHA256 = 'b65efa4c5b68758fcb1bfd441dc24b337aa786852fc88d03fa00015540bc4326';
 
 const STORAGE_KEY = 'control_cuentas_v3_state';
@@ -449,9 +453,15 @@ const defaultData = {
   cobrar: []
 };
 
+const LOAN_BASE_INITIAL = 1263441.22;
+const AUTO_PUSH_INTERVAL_MS = 120000; // 2 minutos
+
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(defaultData);
+if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
 let driveCfg = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || { url: '', token: '' };
 let pushTimer = null;
+let autoPushInterval = null;
+let hasPulledOnce = false;
 
 function setSyncStatus(mode, label, meta) {
   const dot = document.getElementById('syncDot');
@@ -498,7 +508,10 @@ function pullFromDrive() {
       state = data.state;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       renderAll();
-      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO'));
+      if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
+      hasPulledOnce = true;
+      startAutoPushLoop();
+      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO') + ' · Auto-subida cada 2 min');
       showToast('Datos cargados desde Drive');
     } else {
       setSyncStatus('ok', 'Drive vacío', 'Sube el estado inicial');
@@ -515,6 +528,24 @@ function pullFromDrive() {
     showToast('Error al leer Drive');
   };
   document.body.appendChild(script);
+}
+
+
+function startAutoPushLoop() {
+  if (autoPushInterval) clearInterval(autoPushInterval);
+  if (!driveCfg.url || !hasPulledOnce) return;
+  autoPushInterval = setInterval(() => {
+    if (document.getElementById('appShell').style.display !== 'none' && driveCfg.url) {
+      pushToDrive(false);
+    }
+  }, AUTO_PUSH_INTERVAL_MS);
+}
+
+function stopAutoPushLoop() {
+  if (autoPushInterval) {
+    clearInterval(autoPushInterval);
+    autoPushInterval = null;
+  }
 }
 
 function pushToDrive(showMsg = true) {
@@ -595,7 +626,14 @@ function importJson(ev) {
   r.readAsText(file);
 }
 
-function fmt(n) { return '$' + Number(n || 0).toLocaleString('es-CO'); }
+function fmt(n) {
+  const num = Number(n || 0);
+  const hasDecimals = Math.abs(num % 1) > 0.0001;
+  return '$' + num.toLocaleString('es-CO', {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2
+  });
+}
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
@@ -689,7 +727,7 @@ document.getElementById('addExpenseForm').addEventListener('submit', e => {
 });
 document.getElementById('resetBtn').addEventListener('click', () => {
   if (!confirm('¿Restaurar datos originales?')) return;
-  state = structuredClone(defaultData); saveState(); renderAll();
+  state = structuredClone(defaultData); state.loanBase = LOAN_BASE_INITIAL; saveState(); renderAll();
 });
 
 let editingPayId = null;
@@ -753,6 +791,9 @@ document.getElementById('addLoanForm').addEventListener('submit', e => {
 });
 
 function renderLoans() {
+  const baseVal = typeof state.loanBase === 'number' ? state.loanBase : LOAN_BASE_INITIAL;
+  const baseEl = document.getElementById('loanBaseValue');
+  if (baseEl) baseEl.textContent = fmt(baseVal);
   document.getElementById('vigentesContainer').innerHTML = state.vigentes.map((loan, li) => `
     <div class="loan-card">
       <div style="font-weight:700;color:var(--accent);">${loan.name}</div>
@@ -781,7 +822,22 @@ function renderLoans() {
   }).join('');
 }
 window.toggleVigente = (li,ci) => { state.vigentes[li].cuotas[ci].paid = !state.vigentes[li].cuotas[ci].paid; saveState(); renderLoans(); };
-window.toggleCobrar = (li,ci) => { state.cobrar[li].cuotas[ci].paid = !state.cobrar[li].cuotas[ci].paid; saveState(); renderLoans(); };
+window.resetLoanBase = () => {
+  state.loanBase = LOAN_BASE_INITIAL;
+  saveState();
+  renderLoans();
+  showToast('Base restablecida a $1.263.441,22');
+};
+window.toggleCobrar = (li,ci) => {
+  const cuota = state.cobrar[li].cuotas[ci];
+  const wasPaid = !!cuota.paid;
+  cuota.paid = !wasPaid;
+  const delta = Number(cuota.saldo || 0);
+  const currentBase = typeof state.loanBase === 'number' ? state.loanBase : LOAN_BASE_INITIAL;
+  state.loanBase = Number((currentBase + (cuota.paid ? delta : -delta)).toFixed(2));
+  saveState();
+  renderLoans();
+};
 
 function renderAll() {
   renderExpenses(); renderPayments(); updateCalc(); renderLoans();
@@ -815,6 +871,8 @@ async function unlockApp(ev) {
 }
 
 function lockApp() {
+  stopAutoPushLoop();
+  hasPulledOnce = false;
   sessionStorage.removeItem(LOCK_SESSION_KEY);
   document.getElementById('appShell').style.display = 'none';
   document.getElementById('lockScreen').style.display = 'flex';
@@ -833,6 +891,7 @@ document.getElementById('lockForm').addEventListener('submit', unlockApp);
 if (sessionStorage.getItem(LOCK_SESSION_KEY) === '1') {
   showUnlockedApp();
 }
+
 </script>
 </body>
 </html>
