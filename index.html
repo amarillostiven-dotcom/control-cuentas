@@ -177,7 +177,7 @@
   }
   .pay-card h3 { font-size: 1rem; color: var(--accent); }
   .pay-card a { color: var(--accent); word-break: break-all; font-size: 0.85rem; }
-  .pay-ref { background: #fff; padding: 10px; border-radius: 8px; font-size: 0.88rem; border: 1px solid var(--border); }
+  .pay-ref { background: #fff; padding: 10px; border-radius: 8px; font-size: 0.88rem; border: 1px solid var(--border); white-space: pre-wrap; }
 
   .sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 18px; }
   .loan-card {
@@ -234,13 +234,13 @@
     </div>
     <div id="syncMeta" style="color:#94a3b8;">Sin Web App configurada</div>
     <div class="sync-actions">
-      <button class="btn btn-sm" onclick="pullFromDrive()">↻ Leer Drive</button>
+      <button class="btn btn-sm" onclick="pullFromDrive(true)">↻ Leer Drive</button>
       <button class="btn btn-success btn-sm" onclick="pushToDrive(true)">↑ Subir</button>
     </div>
   </div>
 
   <div class="sidebar-footer">
-    Caché en <code>localStorage</code> + sincronización con <code>cuentas_estado.json</code> en Google Drive.
+    Caché en <code>localStorage</code> + sincronización inteligente con <code>cuentas_estado.json</code> en Google Drive.
     <div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" style="width:100%;" onclick="lockApp()">🔒 Bloquear sesión</button></div>
   </div>
 </aside>
@@ -258,7 +258,7 @@
         <label class="btn btn-secondary btn-sm" style="cursor:pointer;color:var(--text);">
           Importar JSON <input type="file" accept=".json" style="display:none;" onchange="importJson(event)">
         </label>
-        <button class="btn btn-danger btn-sm" id="resetBtn">Restaurar Excel</button>
+        <button class="btn btn-danger btn-sm" id="resetBtn">Restaurar Base</button>
       </div>
     </div>
 
@@ -354,7 +354,7 @@
   <!-- TAB 3: PRESTAMOS -->
   <section id="prestamos" class="tab-panel">
     <div class="page-header">
-      <div><h1>Préstamos y Calculadora</h1><p>24 cuotas de CODECAN, calculadora y creación de préstamos.</p></div>
+      <div><h1>Préstamos y Calculadora</h1><p>Gestiona tus préstamos vigentes, por cobrar y la calculadora de intereses.</p></div>
     </div>
     <div class="panel-box">
       <h2>🧮 Calculadora de Porcentajes de Préstamos</h2>
@@ -415,14 +415,12 @@
         </div>
         <div class="form-field" style="display:flex;flex-direction:row;gap:8px;align-items:end;">
           <button class="btn" onclick="saveDriveConfig()">Guardar</button>
-          <button class="btn btn-secondary" onclick="pullFromDrive()">Probar Lectura</button>
+          <button class="btn btn-secondary" onclick="pullFromDrive(true)">Probar Lectura</button>
         </div>
       </div>
     </div>
   </section>
 </main>
-
-
 </div>
 
 <div class="toast" id="toast">Listo</div>
@@ -454,7 +452,7 @@ const defaultData = {
 };
 
 const LOAN_BASE_INITIAL = 1263441.22;
-const AUTO_PUSH_INTERVAL_MS = 3000; // 2 minutos
+const AUTO_PUSH_INTERVAL_MS = 10000; // Verifica cada 10 seg y sube solo si hay cambios (isDirty)
 
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(defaultData);
 if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
@@ -462,25 +460,37 @@ let driveCfg = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || { url: '', tok
 let pushTimer = null;
 let autoPushInterval = null;
 let hasPulledOnce = false;
+let isDirty = false;
+let isPushing = false;
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
 
 function setSyncStatus(mode, label, meta) {
   const dot = document.getElementById('syncDot');
   dot.className = 'dot ' + mode;
   document.getElementById('syncText').textContent = label;
-  if (meta) document.getElementById('syncMeta').textContent = meta;
+  if (meta !== undefined) document.getElementById('syncMeta').textContent = meta;
 }
 
 function saveState(syncRemote = true) {
   state.updatedAt = new Date().toISOString();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   if (syncRemote && driveCfg.url) {
-    setSyncStatus('syncing', 'Pendiente subir', 'Guardando en Drive...');
+    isDirty = true;
+    setSyncStatus('syncing', 'Cambios sin subir', 'Subiendo en breve...');
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => pushToDrive(false), 600);
   }
 }
 
-function pullFromDrive() {
+function pullFromDrive(forceOverwrite = false) {
   if (!driveCfg.url) return showToast('Configura primero la URL de Apps Script');
   setSyncStatus('syncing', 'Leyendo Drive...', '');
   const cbName = 'gasCallback_' + Date.now();
@@ -505,15 +515,29 @@ function pullFromDrive() {
       return;
     }
     if (data.state && data.state.months) {
+      const remoteTs = Date.parse(data.state.updatedAt || '') || 0;
+      const localTs = Date.parse(state.updatedAt || '') || 0;
+
+      if (!forceOverwrite && isDirty && localTs > remoteTs) {
+        setSyncStatus('syncing', 'Cambios locales más nuevos', 'Manteniendo tu copia local');
+        return;
+      }
+
       state = data.state;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      renderAll();
       if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
+      if (!state.months[state.activeMonth]) {
+        state.activeMonth = Object.keys(state.months)[0] || 'Mes Actual';
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      isDirty = false;
+      renderAll();
       hasPulledOnce = true;
       startAutoPushLoop();
-      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO') + ' · Auto-subida cada 2 min');
+      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO') + ' · Auto-subida si hay cambios');
       showToast('Datos cargados desde Drive');
     } else {
+      hasPulledOnce = true;
+      startAutoPushLoop();
       setSyncStatus('ok', 'Drive vacío', 'Sube el estado inicial');
     }
   };
@@ -530,12 +554,11 @@ function pullFromDrive() {
   document.body.appendChild(script);
 }
 
-
 function startAutoPushLoop() {
   if (autoPushInterval) clearInterval(autoPushInterval);
   if (!driveCfg.url || !hasPulledOnce) return;
   autoPushInterval = setInterval(() => {
-    if (document.getElementById('appShell').style.display !== 'none' && driveCfg.url) {
+    if (document.getElementById('appShell').style.display !== 'none' && driveCfg.url && isDirty && !isPushing) {
       pushToDrive(false);
     }
   }, AUTO_PUSH_INTERVAL_MS);
@@ -550,6 +573,8 @@ function stopAutoPushLoop() {
 
 function pushToDrive(showMsg = true) {
   if (!driveCfg.url) return showToast('Configura primero la URL de Apps Script');
+  if (isPushing) return;
+  isPushing = true;
   setSyncStatus('syncing', 'Subiendo...', 'Enviando a Drive...');
 
   const frameName = 'gas_post_frame_' + Date.now();
@@ -576,11 +601,13 @@ function pushToDrive(showMsg = true) {
   const finish = () => {
     if (done) return;
     done = true;
+    isPushing = false;
+    isDirty = false;
     setTimeout(() => {
       form.remove();
       iframe.remove();
     }, 1000);
-    setSyncStatus('ok', 'Enviado', 'Verifica con Leer Drive (' + new Date().toLocaleTimeString('es-CO') + ')');
+    setSyncStatus('ok', 'Enviado', 'Último envío: ' + new Date().toLocaleTimeString('es-CO'));
     if (showMsg) showToast('Enviado a Google Drive (verifica con Leer Drive)');
   };
 
@@ -616,6 +643,7 @@ function importJson(ev) {
       const parsed = JSON.parse(r.result);
       if (!parsed.months) throw new Error('JSON inválido');
       state = parsed;
+      if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
       saveState(true);
       renderAll();
       showToast('JSON importado');
@@ -634,6 +662,7 @@ function fmt(n) {
     maximumFractionDigits: 2
   });
 }
+
 function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.display = 'block';
@@ -652,14 +681,17 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 function syncHormigaToExpense(m) {
   if (!m.hormiga) m.hormiga = [];
   const totalH = m.hormiga.reduce((acc, h) => acc + Number(h.amount || 0), 0);
-  const row = m.expenses.find(e => e.isHormiga || e.name.toUpperCase().includes('HORMIGA'));
+  const row = m.expenses.find(e => e.isHormiga || String(e.name).toUpperCase().includes('HORMIGA'));
   if (row) { row.isHormiga = true; row.amount = totalH; }
   return totalH;
 }
 
 function renderExpenses() {
   const sel = document.getElementById('monthSelect');
-  sel.innerHTML = Object.keys(state.months).map(m => `<option value="${m}" ${m === state.activeMonth ? 'selected' : ''}>${m}</option>`).join('');
+  sel.innerHTML = Object.keys(state.months).map(m => {
+    const safe = escapeHtml(m);
+    return `<option value="${safe}" ${m === state.activeMonth ? 'selected' : ''}>${safe}</option>`;
+  }).join('');
   const m = state.months[state.activeMonth];
   const hormigaTotal = syncHormigaToExpense(m);
   document.getElementById('salaryInput').value = m.salary;
@@ -676,9 +708,9 @@ function renderExpenses() {
     if (exp.isHormiga) tr.classList.add('hormiga-row');
     tr.innerHTML = `
       <td class="check-col"><input type="checkbox" ${exp.paid ? 'checked' : ''} onchange="toggleExpense(${exp.id})"></td>
-      <td class="name-cell">${exp.name}</td>
+      <td class="name-cell">${escapeHtml(exp.name)}</td>
       <td class="num">${fmt(exp.amount)}</td>
-      <td>${exp.note || ''}</td>
+      <td>${escapeHtml(exp.note || '')}</td>
       <td>${exp.isHormiga ? '<span class="badge badge-amber">Auto</span>' : `<button class="btn btn-danger btn-sm" onclick="deleteExpense(${exp.id})">Eliminar</button>`}</td>
     `;
     tbody.appendChild(tr);
@@ -696,7 +728,7 @@ function renderExpenses() {
 
   document.getElementById('hormigaBadge').textContent = 'Total: ' + fmt(hormigaTotal);
   document.getElementById('hormigaBody').innerHTML = m.hormiga.map(h => `
-    <tr><td>${h.name}</td><td class="num">${fmt(h.amount)}</td><td><button class="btn btn-danger btn-sm" onclick="deleteHormiga(${h.id})">Quitar</button></td></tr>
+    <tr><td>${escapeHtml(h.name)}</td><td class="num">${fmt(h.amount)}</td><td><button class="btn btn-danger btn-sm" onclick="deleteHormiga(${h.id})">Quitar</button></td></tr>
   `).join('') + `<tr><th>TOTAL HORMIGA</th><th class="num">${fmt(hormigaTotal)}</th><th></th></tr>`;
 }
 
@@ -726,7 +758,7 @@ document.getElementById('addExpenseForm').addEventListener('submit', e => {
   e.target.reset(); saveState(); renderExpenses();
 });
 document.getElementById('resetBtn').addEventListener('click', () => {
-  if (!confirm('¿Restaurar datos originales?')) return;
+  if (!confirm('¿Restaurar datos base?')) return;
   state = structuredClone(defaultData); state.loanBase = LOAN_BASE_INITIAL; saveState(); renderAll();
 });
 
@@ -734,26 +766,29 @@ let editingPayId = null;
 function renderPayments() {
   const grid = document.getElementById('payGrid');
   grid.innerHTML = state.payments.map(p => {
-    const isUrl = p.link && p.link.startsWith('http');
+    const isUrl = p.link && /^https?:\/\//i.test(p.link);
     const isEditing = editingPayId === p.id;
+    const safeName = escapeHtml(p.name);
+    const safeLink = escapeHtml(p.link || 'N/A');
+    const safeRef = escapeHtml(p.ref || '');
     return `
       <div class="pay-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <h3>${p.name}</h3>
+          <h3>${safeName}</h3>
           <div style="display:flex;gap:6px;">
             <button class="btn btn-secondary btn-sm" onclick="startEditPayment(${p.id})">${isEditing ? 'Cancelar' : '✏️ Editar'}</button>
             <button class="btn btn-danger btn-sm" onclick="deletePayment(${p.id})">Eliminar</button>
           </div>
         </div>
-        <div>${isUrl ? `<a href="${p.link}" target="_blank">${p.link}</a>` : `<span>${p.link || 'N/A'}</span>`}</div>
-        ${isEditing ? `<textarea id="editRef_${p.id}">${p.ref || ''}</textarea><button class="btn btn-success btn-sm" onclick="saveEditPayment(${p.id})">💾 Guardar</button>` : (p.ref ? `<div class="pay-ref">${p.ref}</div><button class="btn btn-secondary btn-sm" onclick="copyText('${encodeURIComponent(p.ref)}')">📋 Copiar</button>` : '')}
+        <div>${isUrl ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer">${safeLink}</a>` : `<span>${safeLink}</span>`}</div>
+        ${isEditing ? `<textarea id="editRef_${p.id}">${safeRef}</textarea><button class="btn btn-success btn-sm" onclick="saveEditPayment(${p.id})">💾 Guardar</button>` : (p.ref ? `<div class="pay-ref">${safeRef}</div><button class="btn btn-secondary btn-sm" data-ref="${safeRef}" onclick="copyBtnRef(this)">📋 Copiar</button>` : '')}
       </div>
     `;
   }).join('');
 }
 window.startEditPayment = id => { editingPayId = editingPayId === id ? null : id; renderPayments(); };
 window.saveEditPayment = id => { const p = state.payments.find(x => x.id === id); if (p) p.ref = document.getElementById('editRef_' + id).value; editingPayId = null; saveState(); renderPayments(); };
-window.copyText = enc => { navigator.clipboard.writeText(decodeURIComponent(enc)); showToast('Copiado'); };
+window.copyBtnRef = btn => { navigator.clipboard.writeText(btn.getAttribute('data-ref') || ''); showToast('Copiado'); };
 window.deletePayment = id => { state.payments = state.payments.filter(p => p.id !== id); saveState(); renderPayments(); };
 document.getElementById('addPayForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -796,11 +831,14 @@ function renderLoans() {
   if (baseEl) baseEl.textContent = fmt(baseVal);
   document.getElementById('vigentesContainer').innerHTML = state.vigentes.map((loan, li) => `
     <div class="loan-card">
-      <div style="font-weight:700;color:var(--accent);">${loan.name}</div>
-      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">${loan.detail}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+        <div style="font-weight:700;color:var(--accent);">${escapeHtml(loan.name)}</div>
+        <button class="btn btn-danger btn-sm" onclick="deleteVigente(${li})">Eliminar</button>
+      </div>
+      <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">${escapeHtml(loan.detail || '')}</div>
       <div class="table-wrap" style="max-height:360px;overflow-y:auto;">
         <table><thead><tr><th>Pagada</th><th>Cuota</th><th>Fecha</th><th class="num">Saldo</th></tr></thead><tbody>
-          ${loan.cuotas.map((c, ci) => `<tr class="${c.paid?'paid':''}"><td><input type="checkbox" ${c.paid?'checked':''} onchange="toggleVigente(${li},${ci})"></td><td>#${c.num}</td><td>${c.fecha}</td><td class="num">${fmt(c.saldo)}</td></tr>`).join('')}
+          ${loan.cuotas.map((c, ci) => `<tr class="${c.paid?'paid':''}"><td><input type="checkbox" ${c.paid?'checked':''} onchange="toggleVigente(${li},${ci})"></td><td>#${c.num}</td><td>${escapeHtml(c.fecha)}</td><td class="num">${fmt(c.saldo)}</td></tr>`).join('')}
         </tbody></table>
       </div>
     </div>
@@ -810,18 +848,23 @@ function renderLoans() {
     const pend = loan.cuotas.filter(c => !c.paid).reduce((a,b) => a + b.saldo, 0);
     return `
       <div class="loan-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-weight:700;color:var(--green);">${loan.name}</span>
-          <span class="badge ${pend>0?'badge-amber':'badge-green'}">Por cobrar: ${fmt(pend)}</span>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+          <span style="font-weight:700;color:var(--green);">${escapeHtml(loan.name)}</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="badge ${pend>0?'badge-amber':'badge-green'}">Por cobrar: ${fmt(pend)}</span>
+            <button class="btn btn-danger btn-sm" onclick="deleteCobrar(${li})">Eliminar</button>
+          </div>
         </div>
         <div class="table-wrap"><table><thead><tr><th>Cobrada</th><th>Cuota</th><th>Fecha</th><th class="num">Valor</th></tr></thead><tbody>
-          ${loan.cuotas.map((c, ci) => `<tr class="${c.paid?'paid':''}"><td><input type="checkbox" ${c.paid?'checked':''} onchange="toggleCobrar(${li},${ci})"></td><td>#${c.num}${c.note?` <small>(${c.note})</small>`:''}</td><td>${c.fecha}</td><td class="num">${fmt(c.saldo)}</td></tr>`).join('')}
+          ${loan.cuotas.map((c, ci) => `<tr class="${c.paid?'paid':''}"><td><input type="checkbox" ${c.paid?'checked':''} onchange="toggleCobrar(${li},${ci})"></td><td>#${c.num}${c.note?` <small>(${escapeHtml(c.note)})</small>`:''}</td><td>${escapeHtml(c.fecha)}</td><td class="num">${fmt(c.saldo)}</td></tr>`).join('')}
         </tbody></table></div>
       </div>
     `;
   }).join('');
 }
 window.toggleVigente = (li,ci) => { state.vigentes[li].cuotas[ci].paid = !state.vigentes[li].cuotas[ci].paid; saveState(); renderLoans(); };
+window.deleteVigente = li => { if (!confirm('¿Eliminar este préstamo vigente?')) return; state.vigentes.splice(li, 1); saveState(); renderLoans(); };
+window.deleteCobrar = li => { if (!confirm('¿Eliminar este préstamo por cobrar?')) return; state.cobrar.splice(li, 1); saveState(); renderLoans(); };
 window.resetLoanBase = () => {
   state.loanBase = LOAN_BASE_INITIAL;
   saveState();
@@ -873,6 +916,8 @@ async function unlockApp(ev) {
 function lockApp() {
   stopAutoPushLoop();
   hasPulledOnce = false;
+  isDirty = false;
+  driveCfg.token = '';
   sessionStorage.removeItem(LOCK_SESSION_KEY);
   document.getElementById('appShell').style.display = 'none';
   document.getElementById('lockScreen').style.display = 'flex';
@@ -884,14 +929,13 @@ function showUnlockedApp() {
   document.getElementById('lockScreen').style.display = 'none';
   document.getElementById('appShell').style.display = 'flex';
   renderAll();
-  if (driveCfg.url) pullFromDrive();
+  if (driveCfg.url) pullFromDrive(false);
 }
 
 document.getElementById('lockForm').addEventListener('submit', unlockApp);
 if (sessionStorage.getItem(LOCK_SESSION_KEY) === '1') {
   showUnlockedApp();
 }
-
 </script>
 </body>
 </html>
