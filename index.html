@@ -475,9 +475,17 @@
         <div class="card" style="margin-bottom:14px;background:var(--accent-soft);border-color:#bae6fd;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div class="label" style="color:var(--accent);margin-bottom:0;">Base para Préstamos</div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="resetLoanBase()">Restablecer $1.263.441,22</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="editLoanBaseBtn" onclick="toggleEditLoanBase()">✏️ Editar Base</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="resetLoanBase()">Restablecer $800.000</button>
+            </div>
           </div>
-          <div class="value accent" id="loanBaseValue" style="margin-top:6px;">$1.263.441,22</div>
+          <div class="value accent" id="loanBaseValue" style="margin-top:6px;">$800.000</div>
+          <div id="loanBaseEditBox" style="display:none;margin-top:10px;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="number" id="loanBaseInput" step="0.01" style="max-width:200px;background:#fff;">
+            <button type="button" class="btn btn-success btn-sm" onclick="saveLoanBase()">💾 Guardar</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="toggleEditLoanBase(false)">Cancelar</button>
+          </div>
         </div>
         <div id="cobrarContainer"></div>
       </div>
@@ -538,7 +546,7 @@ const defaultData = {
   cobrar: []
 };
 
-const LOAN_BASE_INITIAL = 1263441.22;
+const LOAN_BASE_INITIAL = 800000;
 const AUTO_PUSH_SECONDS = 120;
 
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(defaultData);
@@ -1041,6 +1049,8 @@ document.getElementById('addLoanForm').addEventListener('submit', e => {
 function renderLoans() {
   const baseVal = typeof state.loanBase === 'number' ? state.loanBase : LOAN_BASE_INITIAL;
   document.getElementById('loanBaseValue').textContent = fmt(baseVal);
+  const box = document.getElementById('loanBaseEditBox');
+  if (box) box.style.display = editingLoanBase ? 'flex' : 'none';
   document.getElementById('vigentesContainer').innerHTML = state.vigentes.map((loan, li) => `
     <div class="loan-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
@@ -1077,11 +1087,33 @@ function renderLoans() {
 window.toggleVigente = (li,ci) => { state.vigentes[li].cuotas[ci].paid = !state.vigentes[li].cuotas[ci].paid; saveState(); renderLoans(); };
 window.deleteVigente = li => { if (!confirm('¿Eliminar este préstamo vigente?')) return; state.vigentes.splice(li, 1); saveState(); renderLoans(); };
 window.deleteCobrar = li => { if (!confirm('¿Eliminar este préstamo por cobrar?')) return; state.cobrar.splice(li, 1); saveState(); renderLoans(); };
-window.resetLoanBase = () => {
-  state.loanBase = LOAN_BASE_INITIAL;
+let editingLoanBase = false;
+window.toggleEditLoanBase = (forceState) => {
+  editingLoanBase = typeof forceState === 'boolean' ? forceState : !editingLoanBase;
+  const box = document.getElementById('loanBaseEditBox');
+  const inp = document.getElementById('loanBaseInput');
+  if (box) box.style.display = editingLoanBase ? 'flex' : 'none';
+  if (editingLoanBase && inp) {
+    inp.value = typeof state.loanBase === 'number' ? state.loanBase : LOAN_BASE_INITIAL;
+    inp.focus();
+  }
+};
+window.saveLoanBase = () => {
+  const inp = document.getElementById('loanBaseInput');
+  const val = Number(inp?.value);
+  if (Number.isNaN(val)) return showToast('Ingresa un valor válido');
+  state.loanBase = Number(val.toFixed(2));
+  editingLoanBase = false;
   saveState();
   renderLoans();
-  showToast('Base restablecida a $1.263.441,22');
+  showToast('Base actualizada a ' + fmt(state.loanBase));
+};
+window.resetLoanBase = () => {
+  state.loanBase = LOAN_BASE_INITIAL;
+  editingLoanBase = false;
+  saveState();
+  renderLoans();
+  showToast('Base restablecida a $800.000');
 };
 window.toggleCobrar = (li,ci) => {
   const cuota = state.cobrar[li].cuotas[ci];
@@ -1151,3 +1183,5 @@ if (sessionStorage.getItem(LOCK_SESSION_KEY) === '1') {
 </script>
 </body>
 </html>
+Control_Cuentas_Mensual_Drive.html
+Mostrando Control_Cuentas_Mensual_Drive.html.
