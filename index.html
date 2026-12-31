@@ -91,6 +91,13 @@
   .dot.ok { background: #22c55e; }
   .dot.syncing { background: #f59e0b; }
   .dot.err { background: #ef4444; }
+  .sync-timer {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; background: rgba(14,165,233,0.14);
+    border: 1px solid rgba(14,165,233,0.3); border-radius: 8px;
+    color: #e0f2fe; font-size: 0.78rem; font-variant-numeric: tabular-nums;
+  }
+  .sync-timer strong { color: #fff; }
   .sync-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
   .sidebar-footer {
@@ -123,6 +130,15 @@
   .card .value.amber { color: var(--amber); }
   .card .value.accent { color: var(--accent); }
 
+  /* Barra de progreso de pagos */
+  .progress-wrap {
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 18px; margin-bottom: 20px; box-shadow: var(--shadow);
+  }
+  .progress-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 8px; font-weight: 600; }
+  .progress-bar { width: 100%; height: 10px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #0ea5e9, #16a34a); border-radius: 999px; transition: width 0.25s ease; }
+
   .toolbar {
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
     gap: 12px; margin-bottom: 20px; background: var(--card); padding: 14px 18px;
@@ -134,6 +150,10 @@
     padding: 20px; margin-bottom: 20px; box-shadow: var(--shadow); min-width: 0;
   }
   .panel-box h2 { font-size: 1.1rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  .filter-bar input[type="search"] { max-width: 260px; }
+  .filter-bar select { max-width: 180px; }
 
   label { font-size: 0.85rem; color: var(--muted); font-weight: 600; }
   input, select, textarea {
@@ -156,7 +176,7 @@
   button.btn-sm { padding: 6px 10px; font-size: 0.8rem; }
 
   .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 520px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; min-width: 560px; }
   th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid var(--border); }
   th { color: var(--muted); font-weight: 700; font-size: 0.78rem; text-transform: uppercase; background: #f8fafc; }
   tr.paid td { color: var(--muted); }
@@ -166,6 +186,7 @@
   .check-col { width: 70px; text-align: center; }
   input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; accent-color: var(--green); flex-shrink: 0; }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .actions-cell { display: flex; gap: 6px; flex-wrap: nowrap; }
 
   .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end; }
   .form-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -195,7 +216,8 @@
     font-weight: 600; display: none; z-index: 999; box-shadow: 0 10px 25px rgba(0,0,0,0.25);
   }
 
-  /* Tablet y Celular */
+  .mobile-lock-btn { display: none; }
+
   @media (max-width: 900px) {
     #appShell { flex-direction: column; }
     aside.sidebar {
@@ -221,6 +243,7 @@
     .toolbar { padding: 12px; }
     .toolbar-group { width: 100%; }
     .toolbar input, .toolbar select { flex: 1; min-width: 120px; width: auto; }
+    .filter-bar input[type="search"], .filter-bar select { max-width: 100%; flex: 1; }
     .drive-url-field { grid-column: span 1; }
     .sub-grid, .pay-grid, .form-grid { grid-template-columns: 1fr; }
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -228,8 +251,6 @@
     .card .value { font-size: 1.15rem; }
     .toast { left: 14px; right: 14px; bottom: 14px; text-align: center; }
   }
-
-  .mobile-lock-btn { display: none; }
 </style>
 </head>
 <body>
@@ -261,10 +282,10 @@
     <button type="button" class="btn btn-secondary btn-sm mobile-lock-btn" onclick="lockApp()">🔒 Bloquear</button>
   </div>
   <nav class="tabs">
-    <button class="tab-btn active" data-tab="gastos">📊 Gastos</button>
-    <button class="tab-btn" data-tab="pagos">🔗 Pagos</button>
-    <button class="tab-btn" data-tab="prestamos">🧮 Préstamos</button>
-    <button class="tab-btn" data-tab="drive">☁️ Drive</button>
+    <button class="tab-btn active" data-tab="gastos">📊 Gastos Mes a Mes</button>
+    <button class="tab-btn" data-tab="pagos">🔗 Pagos y Comentarios</button>
+    <button class="tab-btn" data-tab="prestamos">🧮 Préstamos y Calculadora</button>
+    <button class="tab-btn" data-tab="drive">☁️ Conexión Drive</button>
   </nav>
 
   <div class="sync-box">
@@ -273,6 +294,10 @@
       <span id="syncText">Solo local</span>
     </div>
     <div id="syncMeta" style="color:#94a3b8;">Sin Web App configurada</div>
+    <div class="sync-timer">
+      <span>Próx. revisión</span>
+      <strong id="syncCountdown">--:--</strong>
+    </div>
     <div class="sync-actions">
       <button class="btn btn-sm" onclick="pullFromDrive(true)">↻ Leer Drive</button>
       <button class="btn btn-success btn-sm" onclick="pushToDrive(true)">↑ Subir</button>
@@ -280,7 +305,8 @@
   </div>
 
   <div class="sidebar-footer">
-    Caché en <code>localStorage</code> + sincronización inteligente con <code>cuentas_estado.json</code> en Google Drive.
+    Caché en <code>localStorage</code> + auto-sync cada 2 min con <code>cuentas_estado.json</code> en Google Drive.
+    <div style="margin-top:6px;font-size:0.74rem;color:#cbd5e1;">Atajo: <code>Ctrl+S</code> para subir ahora</div>
     <div style="margin-top:8px;"><button type="button" class="btn btn-secondary btn-sm" style="width:100%;" onclick="lockApp()">🔒 Bloquear sesión</button></div>
   </div>
 </aside>
@@ -307,6 +333,7 @@
         <label for="monthSelect">Mes activo:</label>
         <select id="monthSelect"></select>
         <button class="btn btn-secondary btn-sm" id="addMonthBtn">+ Nuevo Mes</button>
+        <button class="btn btn-danger btn-sm" id="deleteMonthBtn" title="Eliminar mes activo">Eliminar Mes</button>
       </div>
       <div class="toolbar-group">
         <label for="salaryInput">Salario ($):</label>
@@ -324,6 +351,14 @@
       <div class="card"><div class="label">Disponible Final</div><div class="value" id="cardDisponible">$0</div></div>
     </div>
 
+    <div class="progress-wrap">
+      <div class="progress-top">
+        <span>Progreso de pagos del mes</span>
+        <span id="progressLabel">0% pagado (0 de 0)</span>
+      </div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+
     <div class="panel-box">
       <h2>Agregar Gasto al Mes</h2>
       <form id="addExpenseForm" class="form-grid">
@@ -335,7 +370,19 @@
     </div>
 
     <div class="panel-box">
-      <h2>Listado de Gastos del Mes</h2>
+      <h2>
+        <span>Listado de Gastos del Mes</span>
+        <span class="badge badge-green" id="visibleCountBadge">0 ítems</span>
+      </h2>
+      <div class="filter-bar">
+        <input type="search" id="expSearch" placeholder="Buscar gasto o nota...">
+        <select id="expFilterStatus">
+          <option value="all">Todos</option>
+          <option value="pending">Solo pendientes</option>
+          <option value="paid">Solo pagados</option>
+        </select>
+        <button type="button" class="btn btn-secondary btn-sm" id="markAllPaidBtn">Marcar todos ✓</button>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -492,16 +539,19 @@ const defaultData = {
 };
 
 const LOAN_BASE_INITIAL = 1263441.22;
-const AUTO_PUSH_INTERVAL_MS = 10000;
+const AUTO_PUSH_SECONDS = 120;
 
 let state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || structuredClone(defaultData);
 if (typeof state.loanBase !== 'number') state.loanBase = LOAN_BASE_INITIAL;
 let driveCfg = JSON.parse(localStorage.getItem(DRIVE_CFG_KEY)) || { url: '', token: '' };
 let pushTimer = null;
-let autoPushInterval = null;
+let countdownTimer = null;
+let secondsLeft = AUTO_PUSH_SECONDS;
 let hasPulledOnce = false;
 let isDirty = false;
 let isPushing = false;
+let editingExpenseId = null;
+let editingPayId = null;
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -510,6 +560,17 @@ function escapeHtml(str) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function formatCountdown(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function updateCountdownUI(text) {
+  const el = document.getElementById('syncCountdown');
+  if (el) el.textContent = text;
 }
 
 function setSyncStatus(mode, label, meta) {
@@ -524,9 +585,13 @@ function saveState(syncRemote = true) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   if (syncRemote && driveCfg.url) {
     isDirty = true;
-    setSyncStatus('syncing', 'Cambios sin subir', 'Subiendo en breve...');
+    secondsLeft = AUTO_PUSH_SECONDS;
+    updateCountdownUI(formatCountdown(secondsLeft) + ' *');
+    setSyncStatus('syncing', 'Cambios sin subir', 'Auto-subida cada 2 min');
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => pushToDrive(false), 600);
+    pushTimer = setTimeout(() => {
+      if (isDirty && !isPushing) pushToDrive(false);
+    }, 1500);
   }
 }
 
@@ -573,7 +638,7 @@ function pullFromDrive(forceOverwrite = false) {
       renderAll();
       hasPulledOnce = true;
       startAutoPushLoop();
-      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO') + ' · Auto-subida si hay cambios');
+      setSyncStatus('ok', 'Sincronizado', 'Leído: ' + new Date().toLocaleTimeString('es-CO'));
       showToast('Datos cargados desde Drive');
     } else {
       hasPulledOnce = true;
@@ -595,26 +660,44 @@ function pullFromDrive(forceOverwrite = false) {
 }
 
 function startAutoPushLoop() {
-  if (autoPushInterval) clearInterval(autoPushInterval);
-  if (!driveCfg.url || !hasPulledOnce) return;
-  autoPushInterval = setInterval(() => {
-    if (document.getElementById('appShell').style.display !== 'none' && driveCfg.url && isDirty && !isPushing) {
-      pushToDrive(false);
+  stopAutoPushLoop();
+  if (!driveCfg.url || !hasPulledOnce) {
+    updateCountdownUI('--:--');
+    return;
+  }
+  secondsLeft = AUTO_PUSH_SECONDS;
+  updateCountdownUI(formatCountdown(secondsLeft));
+  countdownTimer = setInterval(() => {
+    if (document.getElementById('appShell').style.display === 'none' || !driveCfg.url) return;
+    if (isPushing) {
+      updateCountdownUI('...');
+      return;
     }
-  }, AUTO_PUSH_INTERVAL_MS);
+    secondsLeft -= 1;
+    if (secondsLeft <= 0) {
+      secondsLeft = AUTO_PUSH_SECONDS;
+      if (isDirty) {
+        pushToDrive(false);
+      }
+    }
+    updateCountdownUI(formatCountdown(secondsLeft) + (isDirty ? ' *' : ''));
+  }, 1000);
 }
 
 function stopAutoPushLoop() {
-  if (autoPushInterval) {
-    clearInterval(autoPushInterval);
-    autoPushInterval = null;
+  if (countdownTimer) {
+    clearInterval(countdownTimer);
+    countdownTimer = null;
   }
+  updateCountdownUI('--:--');
 }
 
 function pushToDrive(showMsg = true) {
   if (!driveCfg.url) return showToast('Configura primero la URL de Apps Script');
   if (isPushing) return;
   isPushing = true;
+  secondsLeft = AUTO_PUSH_SECONDS;
+  updateCountdownUI('...');
   setSyncStatus('syncing', 'Subiendo...', 'Enviando a Drive...');
 
   const frameName = 'gas_post_frame_' + Date.now();
@@ -643,6 +726,8 @@ function pushToDrive(showMsg = true) {
     done = true;
     isPushing = false;
     isDirty = false;
+    secondsLeft = AUTO_PUSH_SECONDS;
+    updateCountdownUI(formatCountdown(secondsLeft));
     setTimeout(() => {
       form.remove();
       iframe.remove();
@@ -663,6 +748,7 @@ function saveDriveConfig() {
   };
   localStorage.setItem(DRIVE_CFG_KEY, JSON.stringify(driveCfg));
   setSyncStatus(driveCfg.url ? 'ok' : '', driveCfg.url ? 'Configurado' : 'Solo local', driveCfg.url ? 'Listo para sincronizar' : 'Sin Web App configurada');
+  if (driveCfg.url && hasPulledOnce) startAutoPushLoop();
   showToast('Configuración guardada');
 }
 
@@ -672,6 +758,7 @@ function exportJson() {
   a.href = URL.createObjectURL(blob);
   a.download = 'cuentas_estado.json';
   a.click();
+  showToast('JSON exportado');
 }
 
 function importJson(ev) {
@@ -709,6 +796,25 @@ function showToast(msg) {
   setTimeout(() => t.style.display = 'none', 1800);
 }
 
+// Atajo Ctrl+S para subir manualmente
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    if (document.getElementById('appShell').style.display !== 'none') {
+      e.preventDefault();
+      if (driveCfg.url) pushToDrive(true);
+      else showToast('Guardado en navegador (localStorage)');
+    }
+  }
+});
+
+// Aviso si se cierra pestaña con cambios sin subir
+window.addEventListener('beforeunload', e => {
+  if (isDirty && driveCfg.url) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -737,24 +843,52 @@ function renderExpenses() {
   document.getElementById('salaryInput').value = m.salary;
   document.getElementById('nequiInput').value = m.nequi || 0;
 
-  let totalEgresos = 0, totalPagado = 0, totalPendiente = 0;
-  const tbody = document.getElementById('expensesBody');
-  tbody.innerHTML = '';
+  let totalEgresos = 0, totalPagado = 0, totalPendiente = 0, paidCount = 0;
   m.expenses.forEach(exp => {
     totalEgresos += Number(exp.amount || 0);
-    if (exp.paid) totalPagado += Number(exp.amount || 0); else totalPendiente += Number(exp.amount || 0);
+    if (exp.paid) { totalPagado += Number(exp.amount || 0); paidCount++; }
+    else totalPendiente += Number(exp.amount || 0);
+  });
+
+  const search = (document.getElementById('expSearch')?.value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('expFilterStatus')?.value || 'all';
+  const filtered = m.expenses.filter(exp => {
+    const matchText = !search || String(exp.name).toLowerCase().includes(search) || String(exp.note || '').toLowerCase().includes(search);
+    const matchStatus = statusFilter === 'all' || (statusFilter === 'paid' && exp.paid) || (statusFilter === 'pending' && !exp.paid);
+    return matchText && matchStatus;
+  });
+
+  const tbody = document.getElementById('expensesBody');
+  tbody.innerHTML = '';
+  filtered.forEach(exp => {
     const tr = document.createElement('tr');
     if (exp.paid) tr.classList.add('paid');
     if (exp.isHormiga) tr.classList.add('hormiga-row');
-    tr.innerHTML = `
-      <td class="check-col"><input type="checkbox" ${exp.paid ? 'checked' : ''} onchange="toggleExpense(${exp.id})"></td>
-      <td class="name-cell">${escapeHtml(exp.name)}</td>
-      <td class="num">${fmt(exp.amount)}</td>
-      <td>${escapeHtml(exp.note || '')}</td>
-      <td>${exp.isHormiga ? '<span class="badge badge-amber">Auto</span>' : `<button class="btn btn-danger btn-sm" onclick="deleteExpense(${exp.id})">Eliminar</button>`}</td>
-    `;
+    const isEditing = editingExpenseId === exp.id;
+    if (isEditing && !exp.isHormiga) {
+      tr.innerHTML = `
+        <td class="check-col"><input type="checkbox" ${exp.paid ? 'checked' : ''} onchange="toggleExpense(${exp.id})"></td>
+        <td><input type="text" id="editExpName_${exp.id}" value="${escapeHtml(exp.name)}"></td>
+        <td><input type="number" id="editExpAmt_${exp.id}" value="${Number(exp.amount || 0)}" min="0"></td>
+        <td><input type="text" id="editExpNote_${exp.id}" value="${escapeHtml(exp.note || '')}"></td>
+        <td class="actions-cell">
+          <button class="btn btn-success btn-sm" onclick="saveEditExpense(${exp.id})">💾</button>
+          <button class="btn btn-secondary btn-sm" onclick="cancelEditExpense()">✕</button>
+        </td>
+      `;
+    } else {
+      tr.innerHTML = `
+        <td class="check-col"><input type="checkbox" ${exp.paid ? 'checked' : ''} onchange="toggleExpense(${exp.id})"></td>
+        <td class="name-cell">${escapeHtml(exp.name)}</td>
+        <td class="num">${fmt(exp.amount)}</td>
+        <td>${escapeHtml(exp.note || '')}</td>
+        <td>${exp.isHormiga ? '<span class="badge badge-amber">Auto</span>' : `<div class="actions-cell"><button class="btn btn-secondary btn-sm" onclick="startEditExpense(${exp.id})">Editar</button><button class="btn btn-danger btn-sm" onclick="deleteExpense(${exp.id})">Eliminar</button></div>`}</td>
+      `;
+    }
     tbody.appendChild(tr);
   });
+
+  document.getElementById('visibleCountBadge').textContent = `${filtered.length} ítem${filtered.length === 1 ? '' : 's'}`;
 
   const ingresos = Number(m.salary || 0) + Number(m.nequi || 0);
   const disponible = ingresos - totalEgresos;
@@ -766,6 +900,10 @@ function renderExpenses() {
   dispEl.textContent = fmt(disponible);
   dispEl.className = 'value ' + (disponible >= 0 ? 'green' : 'red');
 
+  const pct = totalEgresos > 0 ? Math.min(100, Math.round((totalPagado / totalEgresos) * 100)) : 0;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressLabel').textContent = `${pct}% pagado (${paidCount} de ${m.expenses.length})`;
+
   document.getElementById('hormigaBadge').textContent = 'Total: ' + fmt(hormigaTotal);
   document.getElementById('hormigaBody').innerHTML = m.hormiga.map(h => `
     <tr><td>${escapeHtml(h.name)}</td><td class="num">${fmt(h.amount)}</td><td><button class="btn btn-danger btn-sm" onclick="deleteHormiga(${h.id})">Quitar</button></td></tr>
@@ -773,8 +911,34 @@ function renderExpenses() {
 }
 
 window.toggleExpense = id => { const e = state.months[state.activeMonth].expenses.find(x => x.id === id); if (e) e.paid = !e.paid; saveState(); renderExpenses(); };
+window.startEditExpense = id => { editingExpenseId = id; renderExpenses(); };
+window.cancelEditExpense = () => { editingExpenseId = null; renderExpenses(); };
+window.saveEditExpense = id => {
+  const e = state.months[state.activeMonth].expenses.find(x => x.id === id);
+  if (e) {
+    e.name = document.getElementById('editExpName_' + id).value.trim() || e.name;
+    e.amount = Number(document.getElementById('editExpAmt_' + id).value || 0);
+    e.note = document.getElementById('editExpNote_' + id).value.trim();
+  }
+  editingExpenseId = null;
+  saveState();
+  renderExpenses();
+  showToast('Gasto actualizado');
+};
 window.deleteExpense = id => { const m = state.months[state.activeMonth]; m.expenses = m.expenses.filter(x => x.id !== id); saveState(); renderExpenses(); };
 window.deleteHormiga = id => { const m = state.months[state.activeMonth]; m.hormiga = m.hormiga.filter(x => x.id !== id); saveState(); renderExpenses(); };
+
+document.getElementById('expSearch').addEventListener('input', renderExpenses);
+document.getElementById('expFilterStatus').addEventListener('change', renderExpenses);
+document.getElementById('markAllPaidBtn').addEventListener('click', () => {
+  const m = state.months[state.activeMonth];
+  if (!m.expenses.length) return;
+  const allPaid = m.expenses.every(e => e.paid);
+  m.expenses.forEach(e => e.paid = !allPaid);
+  saveState();
+  renderExpenses();
+  showToast(allPaid ? 'Todos desmarcados' : 'Todos marcados como pagados');
+});
 
 document.getElementById('addHormigaForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -782,13 +946,23 @@ document.getElementById('addHormigaForm').addEventListener('submit', e => {
   m.hormiga.push({ id: Date.now(), name: document.getElementById('hormigaName').value.trim(), amount: Number(document.getElementById('hormigaAmount').value || 0) });
   e.target.reset(); saveState(); renderExpenses();
 });
-document.getElementById('monthSelect').addEventListener('change', e => { state.activeMonth = e.target.value; saveState(); renderExpenses(); });
+document.getElementById('monthSelect').addEventListener('change', e => { state.activeMonth = e.target.value; editingExpenseId = null; saveState(); renderExpenses(); });
 document.getElementById('addMonthBtn').addEventListener('click', () => {
   const name = prompt('Nombre del nuevo mes (Ej. Ene 27):');
   if (!name || state.months[name]) return;
   const curr = state.months[state.activeMonth];
   state.months[name] = { salary: curr.salary, nequi: 0, hormiga: [], expenses: curr.expenses.map((e, i) => ({ ...e, id: Date.now()+i, paid: false, amount: e.isHormiga ? 0 : e.amount })) };
   state.activeMonth = name; saveState(); renderExpenses();
+  showToast('Mes creado: ' + name);
+});
+document.getElementById('deleteMonthBtn').addEventListener('click', () => {
+  const keys = Object.keys(state.months);
+  if (keys.length <= 1) return showToast('Debe quedar al menos un mes');
+  if (!confirm(`¿Eliminar el mes "${state.activeMonth}" y todos sus gastos?`)) return;
+  delete state.months[state.activeMonth];
+  state.activeMonth = Object.keys(state.months)[0];
+  saveState(); renderExpenses();
+  showToast('Mes eliminado');
 });
 document.getElementById('salaryInput').addEventListener('change', e => { state.months[state.activeMonth].salary = Number(e.target.value || 0); saveState(); renderExpenses(); });
 document.getElementById('nequiInput').addEventListener('change', e => { state.months[state.activeMonth].nequi = Number(e.target.value || 0); saveState(); renderExpenses(); });
@@ -802,7 +976,6 @@ document.getElementById('resetBtn').addEventListener('click', () => {
   state = structuredClone(defaultData); state.loanBase = LOAN_BASE_INITIAL; saveState(); renderAll();
 });
 
-let editingPayId = null;
 function renderPayments() {
   const grid = document.getElementById('payGrid');
   grid.innerHTML = state.payments.map(p => {
@@ -867,8 +1040,7 @@ document.getElementById('addLoanForm').addEventListener('submit', e => {
 
 function renderLoans() {
   const baseVal = typeof state.loanBase === 'number' ? state.loanBase : LOAN_BASE_INITIAL;
-  const baseEl = document.getElementById('loanBaseValue');
-  if (baseEl) baseEl.textContent = fmt(baseVal);
+  document.getElementById('loanBaseValue').textContent = fmt(baseVal);
   document.getElementById('vigentesContainer').innerHTML = state.vigentes.map((loan, li) => `
     <div class="loan-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
